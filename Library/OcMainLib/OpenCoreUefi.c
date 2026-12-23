@@ -388,6 +388,8 @@ OcReinstallProtocols (
   IN OC_GLOBAL_CONFIG  *Config
   )
 {
+  DEBUG ((DEBUG_INFO, "OC: Protocol overrides skipped (T2 v9)\n"));
+  return;
   CONST CHAR8  *AppleEventMode;
   BOOLEAN      InstallAppleEvent;
   BOOLEAN      OverrideAppleEvent;
@@ -507,6 +509,8 @@ OcLoadAppleSecureBoot (
   IN OC_CPU_INFO       *CpuInfo
   )
 {
+  DEBUG ((DEBUG_INFO, "OC: Apple Secure Boot install skipped (T2 v9)\n"));
+  return;
   EFI_STATUS                  Status;
   APPLE_SECURE_BOOT_PROTOCOL  *SecureBoot;
   CONST CHAR8                 *SecureBootModel;
