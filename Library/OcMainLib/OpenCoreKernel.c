@@ -278,6 +278,21 @@ OcKernelLoadAndReserveKext (
   Identifier = OC_BLOB_GET (&Kext->Identifier);
   BundlePath = OC_BLOB_GET (&Kext->BundlePath);
   Comment    = OC_BLOB_GET (&Kext->Comment);
+
+  //
+  // T2 bisection v7: minimal kext set. Keep only Lilu + T2Fixup
+  // injection (T2Fixup carries the identity spoof Sequoia needs);
+  // skip EFICheckDisabler/DebugEnhancer/RestrictEvents/etc.
+  // regardless of config, to isolate KC/kext contribution.
+  //
+  if (  !IsForced
+     && (AsciiStrCmp (BundlePath, "Lilu.kext") != 0)
+     && (AsciiStrCmp (BundlePath, "T2Fixup.kext") != 0))
+  {
+    DEBUG ((DEBUG_INFO, "OC: Kext %a skipped (T2 v7 minimal kext set)\n", BundlePath));
+    return;
+  }
+
   Arch       = OC_BLOB_GET (&Kext->Arch);
   PlistPath  = OC_BLOB_GET (&Kext->PlistPath);
   if ((BundlePath[0] == '\0') || (PlistPath[0] == '\0') || (IsForced && (Identifier[0] == '\0'))) {
