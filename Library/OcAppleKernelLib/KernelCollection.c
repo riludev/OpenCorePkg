@@ -68,6 +68,7 @@ STATIC
 UINT32
 InternalKcWriteRegionSegmentName (
   IN OUT PRELINKED_CONTEXT  *Context,
+  IN     UINT32             IndexOffset,
   OUT    CHAR8              *SegmentName
   )
 {
@@ -91,6 +92,7 @@ InternalKcWriteRegionSegmentName (
 
   ZeroMem (SegmentName, sizeof (Segment->SegmentName));
   CopyMem (SegmentName, KC_REGION_SEGMENT_PREFIX, sizeof (KC_REGION_SEGMENT_PREFIX) - 1);
+  RegionCount += IndexOffset;
   Pos     = sizeof (KC_REGION_SEGMENT_PREFIX) - 1;
   Index   = RegionCount;
   Divisor = 1;
@@ -119,6 +121,8 @@ InternalKcWriteCommandHeaders (
   MACH_HEADER_64         *KextHeader;
   UINTN                  StringSize;
   UINT32                 RegionIndex;
+  UINT32                 KextIndex;
+  UINT64                 KextEndAddress;
 
   Command.Address = (UINTN)MachHeader->Commands + MachHeader->CommandsSize;
 
@@ -165,46 +169,67 @@ InternalKcWriteCommandHeaders (
   }
 
   //
-  // Write a segment covering all the kexts.
+  // T2 v15: write one __REGION<n> segment per injected kext instead
+  // of a single RWX segment covering all injected kexts (v14).
+  // Protections stay RWX per segment (each kext image contains both
+  // code and writable data), names/layout otherwise unchanged, and
+  // the duplicate __PRELINK_INFO handling below is untouched. This
+  // isolates the single-covering-segment structure; native KC uses
+  // many per-kext __REGION segments. Fixup chains are unchanged:
+  // the single KextsFixupChains entry still covers the whole kexts
+  // range via its SegmentOffset/PageCount.
   //
-  Command.Segment64->CommandType = MACH_LOAD_COMMAND_SEGMENT_64;
-  Command.Segment64->CommandSize = sizeof (MACH_SEGMENT_COMMAND_64);
-  //
-  // T2 v14: Apple-conventional __REGION<n> name instead of
-  // KC_MOSCOW_SEGMENT (__MOSCOW101). Nothing else about the
-  // segment changes.
-  //
-  RegionIndex = InternalKcWriteRegionSegmentName (Context, Command.Segment64->SegmentName);
-  DEBUG ((
-    DEBUG_INFO,
-    "OCAK: KC kexts segment __REGION%u, old info __PRELINK_OLD (T2 v14)\n",
-    RegionIndex
-    ));
-  Command.Segment64->VirtualAddress = Context->KextsVmAddress;
-  Command.Segment64->FileOffset     = Context->KextsFileOffset;
-  //
-  // In KC mode, PrelinkedLastAddress and PrelinkedLastLoadAddress are equal
-  // before KEXTs are injected.
-  //
-  Command.Segment64->Size              = Context->PrelinkedLastAddress - Context->KextsVmAddress;
-  Command.Segment64->FileSize          = Context->PrelinkedSize - Context->KextsFileOffset;
-  Command.Segment64->MaximumProtection = MACH_SEGMENT_VM_PROT_READ
-                                         | MACH_SEGMENT_VM_PROT_WRITE | MACH_SEGMENT_VM_PROT_EXECUTE;
-  Command.Segment64->InitialProtection = MACH_SEGMENT_VM_PROT_READ
-                                         | MACH_SEGMENT_VM_PROT_WRITE | MACH_SEGMENT_VM_PROT_EXECUTE;
-  Command.Segment64->NumSections = 0;
-  Command.Segment64->Flags       = 0;
+  KextIndex = 0;
+  Kext      = GetFirstNode (&Context->InjectedKexts);
+  while (!IsNull (&Context->InjectedKexts, Kext)) {
+    PrelinkedKext = GET_INJECTED_KEXT_FROM_LINK (Kext);
 
-  //
-  // Refresh Mach-O header constants to include the new segment command.
-  //
-  MachHeader->NumCommands++;
-  MachHeader->CommandsSize += sizeof (MACH_SEGMENT_COMMAND_64);
+    KextEndAddress = MACHO_ALIGN (MachoGetLastAddress (&PrelinkedKext->Context.MachContext));
+    if (  (PrelinkedKext->Context.VirtualBase < Context->KextsVmAddress)
+       || (KextEndAddress <= PrelinkedKext->Context.VirtualBase)
+       || (KextEndAddress > Context->PrelinkedLastAddress))
+    {
+      DEBUG ((
+        DEBUG_WARN,
+        "OCAK: KC kext %a range %Lx-%Lx outside %Lx-%Lx, clamping (T2 v15)\n",
+        PrelinkedKext->Identifier,
+        PrelinkedKext->Context.VirtualBase,
+        KextEndAddress,
+        Context->KextsVmAddress,
+        Context->PrelinkedLastAddress
+        ));
+      KextEndAddress = Context->PrelinkedLastAddress;
+    }
 
-  //
-  // Proceed to the next command.
-  //
-  Command.Address += Command.FilesetEntry->CommandSize;
+    Command.Segment64->CommandType = MACH_LOAD_COMMAND_SEGMENT_64;
+    Command.Segment64->CommandSize = sizeof (MACH_SEGMENT_COMMAND_64);
+    RegionIndex = InternalKcWriteRegionSegmentName (Context, KextIndex, Command.Segment64->SegmentName);
+    DEBUG ((
+      DEBUG_INFO,
+      "OCAK: KC kext %a segment __REGION%u %Lx+%Lx RWX per-kext (T2 v15)\n",
+      PrelinkedKext->Identifier,
+      RegionIndex,
+      PrelinkedKext->Context.VirtualBase,
+      KextEndAddress - PrelinkedKext->Context.VirtualBase
+      ));
+    Command.Segment64->VirtualAddress = PrelinkedKext->Context.VirtualBase;
+    Command.Segment64->FileOffset     = Context->KextsFileOffset
+                                        + (PrelinkedKext->Context.VirtualBase - Context->KextsVmAddress);
+    Command.Segment64->Size              = KextEndAddress - PrelinkedKext->Context.VirtualBase;
+    Command.Segment64->FileSize          = Command.Segment64->Size;
+    Command.Segment64->MaximumProtection = MACH_SEGMENT_VM_PROT_READ
+                                           | MACH_SEGMENT_VM_PROT_WRITE | MACH_SEGMENT_VM_PROT_EXECUTE;
+    Command.Segment64->InitialProtection = MACH_SEGMENT_VM_PROT_READ
+                                           | MACH_SEGMENT_VM_PROT_WRITE | MACH_SEGMENT_VM_PROT_EXECUTE;
+    Command.Segment64->NumSections = 0;
+    Command.Segment64->Flags       = 0;
+
+    MachHeader->NumCommands++;
+    MachHeader->CommandsSize += sizeof (MACH_SEGMENT_COMMAND_64);
+    Command.Address          += sizeof (MACH_SEGMENT_COMMAND_64);
+    KextIndex++;
+    Kext = GetNextNode (&Context->InjectedKexts, Kext);
+  }
 
   //
   // Write new __PRELINKED_INFO segment, as the first writeable segment is used by EfiBoot
@@ -257,6 +282,8 @@ KcRebuildMachHeader (
   UINTN                    CurrentSize;
   UINTN                    FilesetSize;
   UINTN                    RequiredSize;
+  LIST_ENTRY               *Kext;
+  UINTN                    KextCount;
 
   MachHeader = MachoGetMachHeader64 (
                  &Context->PrelinkedMachContext
@@ -264,7 +291,21 @@ KcRebuildMachHeader (
 
   CurrentSize  = MachHeader->CommandsSize + sizeof (*MachHeader);
   FilesetSize  = InternalKcGetKextFilesetSize (Context);
-  RequiredSize = FilesetSize + sizeof (MACH_SEGMENT_COMMAND_64) + Context->PrelinkedInfoSegment->Segment64.CommandSize;
+  //
+  // T2 v15: one segment command per injected kext.
+  //
+  KextCount = 0;
+  Kext      = GetFirstNode (&Context->InjectedKexts);
+  while (!IsNull (&Context->InjectedKexts, Kext)) {
+    KextCount++;
+    Kext = GetNextNode (&Context->InjectedKexts, Kext);
+  }
+
+  if (KextCount == 0) {
+    KextCount = 1;
+  }
+
+  RequiredSize = FilesetSize + KextCount * sizeof (MACH_SEGMENT_COMMAND_64) + Context->PrelinkedInfoSegment->Segment64.CommandSize;
 
   TextSegment = MachoGetSegmentByName64 (
                   &Context->PrelinkedMachContext,
