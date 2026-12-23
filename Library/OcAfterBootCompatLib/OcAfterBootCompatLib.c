@@ -162,7 +162,8 @@ OcAbcInitialize (
 
   BootCompat->CpuInfo = CpuInfo;
 
-  InstallServiceOverrides (BootCompat);
+  DEBUG ((DEBUG_INFO, "OCABC: Service overrides skipped except booter patches (T2 v6)\n"));
+  InstallBooterPatchOnlyOverride (BootCompat);
 
   return EFI_SUCCESS;
 }

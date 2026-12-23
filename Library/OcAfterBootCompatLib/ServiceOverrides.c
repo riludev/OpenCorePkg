@@ -1694,3 +1694,59 @@ InstallServiceOverrides (
     }
   }
 }
+
+//
+// T2 v6 minimal StartImage wrapper: apply configured booter patches
+// (Skip Board ID / SkipLogo, Identifier=Apple) exactly as OcStartImage
+// does, then call the native StartImage. No AllocatePages/FreePages/
+// GetMemoryMap/AllocatePool/FreePool/ExitBootServices/LoadImage
+// overrides, no GetVariable hook, no FwRuntime rendezvous, no VMware
+// protocol, no FixRuntimeAttributes/AppleMapPrepareBooterState.
+// OcImageLoaderInit runs after OcAbcInitialize and wraps StartImage
+// on top of this, so APFS jumpstart custom handles still work and
+// native handles chain down to here.
+//
+STATIC
+EFI_STATUS
+EFIAPI
+OcStartImageBooterPatchesOnly (
+  IN  EFI_HANDLE  ImageHandle,
+  OUT UINTN       *ExitDataSize,
+  OUT CHAR16      **ExitData  OPTIONAL
+  )
+{
+  BOOT_COMPAT_CONTEXT  *BootCompat;
+
+  BootCompat = GetBootCompatContext ();
+
+  ApplyBooterPatches (
+    ImageHandle,
+    OcGetAppleBootLoadedImage (ImageHandle) != NULL,
+    BootCompat->Settings.BooterPatches,
+    BootCompat->Settings.BooterPatchesSize
+    );
+
+  return BootCompat->ServicePtrs.StartImage (
+                                     ImageHandle,
+                                     ExitDataSize,
+                                     ExitData
+                                     );
+}
+
+VOID
+InstallBooterPatchOnlyOverride (
+  IN OUT BOOT_COMPAT_CONTEXT  *BootCompat
+  )
+{
+  EFI_TPL  OriginalTpl;
+
+  OriginalTpl = gBS->RaiseTPL (TPL_HIGH_LEVEL);
+
+  BootCompat->ServicePtrs.StartImage = gBS->StartImage;
+  gBS->StartImage                    = OcStartImageBooterPatchesOnly;
+
+  gBS->Hdr.CRC32 = 0;
+  gBS->Hdr.CRC32 = CalculateCrc32 (gBS, gBS->Hdr.HeaderSize);
+
+  gBS->RestoreTPL (OriginalTpl);
+}

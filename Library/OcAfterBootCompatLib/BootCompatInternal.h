@@ -478,6 +478,16 @@ InstallServiceOverrides (
   IN OUT BOOT_COMPAT_CONTEXT  *BootCompat
   );
 
+//
+// T2 v6: install only a minimal StartImage wrapper that applies
+// configured booter patches (Skip Board ID) and otherwise calls the
+// native StartImage. All other ABC service overrides are skipped.
+//
+VOID
+InstallBooterPatchOnlyOverride (
+  IN OUT BOOT_COMPAT_CONTEXT  *BootCompat
+  );
+
 /**
   Prepare virtual memory management environment for later usage.
 
