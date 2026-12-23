@@ -1554,6 +1554,13 @@ OcLoadKernelSupport (
   EFI_STATUS         Status;
   EFI_FILE_PROTOCOL  *Root;
 
+  //
+  // T2 v8: neutralise all kernel quirks in code, config-independent.
+  //
+  ZeroMem (&Config->Kernel.Quirks, sizeof (Config->Kernel.Quirks));
+  Config->Kernel.Quirks.SetApfsTrimTimeout = -1;
+  DEBUG ((DEBUG_INFO, "OC: Kernel quirks neutralised (T2 v8)\n"));
+
   Status = EnableVirtualFs (gBS, OcKernelFileOpen);
 
   if (!EFI_ERROR (Status)) {
