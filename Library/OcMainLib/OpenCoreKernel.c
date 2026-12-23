@@ -796,11 +796,10 @@ OcKernelProcessPrelinked (
   Status = PrelinkedContextInit (&Context, Kernel, *KernelSize, AllocatedSize, Is32Bit);
 
   if (!EFI_ERROR (Status)) {
-    OcKernelBlockKexts (Config, DarwinVersion, Is32Bit, CacheTypePrelinked, &Context);
-
+    //
+    // T2 v11: KC rebuild minimal - injection only, no block/patch passes.
+    //
     OcKernelInjectKexts (Config, CacheTypePrelinked, &Context, DarwinVersion, Is32Bit, LinkedExpansion, ReservedExeSize);
-
-    OcKernelApplyPatches (Config, mOcCpuInfo, DarwinVersion, Is32Bit, CacheTypePrelinked, &Context, NULL, 0);
 
     *KernelSize = Context.PrelinkedSize;
 
@@ -828,6 +827,7 @@ OcKernelProcessMkext (
   if (EFI_ERROR (Status)) {
     return Status;
   }
+
 
   OcKernelBlockKexts (Config, DarwinVersion, Is32Bit, CacheTypeMkext, &Context);
 
@@ -1244,6 +1244,29 @@ OcKernelFileOpen (
   }
 
   //
+  // T2 v11: VirtualFS surgical - regular non-kernel files return the raw
+  // firmware handle unwrapped; directories stay wrapped so nested
+  // kernelcache opens are still caught.
+  //
+  if (  (OpenMode == EFI_FILE_MODE_READ)
+     && (OcStriStr (FileName, L"kernel") == NULL)
+     && (OcStriStr (FileName, L"Extensions") == NULL))
+  {
+    EFI_FILE_INFO  *FileInfo;
+
+    FileInfo = OcGetFileInfo (*NewHandle, &gEfiFileInfoGuid, sizeof (*FileInfo), NULL);
+    if (FileInfo != NULL) {
+      BOOLEAN  IsDir;
+
+      IsDir = (FileInfo->Attribute & EFI_FILE_DIRECTORY) != 0;
+      FreePool (FileInfo);
+      if (!IsDir) {
+        return EFI_SUCCESS;
+      }
+    }
+  }
+
+  //
   // boot.efi uses /S/L/K/kernel as is to determine valid filesystem.
   // Just skip it to speedup the boot process.
   // On 10.9 mach_kernel is loaded for manual linking aferwards, so we cannot skip it.
@@ -1327,16 +1350,7 @@ OcKernelFileOpen (
       //
       // Apply patches to kernel itself, and then process prelinked.
       //
-      OcKernelApplyPatches (
-        mOcConfiguration,
-        mOcCpuInfo,
-        mOcDarwinVersion,
-        mUse32BitKernel,
-        CacheTypeNone,
-        NULL,
-        Kernel,
-        KernelSize
-        );
+      // T2 v11: kernel patch pass skipped (no patches configured).
 
       PrelinkedStatus = OcKernelProcessPrelinked (
                           mOcConfiguration,
@@ -1560,6 +1574,9 @@ OcLoadKernelSupport (
   ZeroMem (&Config->Kernel.Quirks, sizeof (Config->Kernel.Quirks));
   Config->Kernel.Quirks.SetApfsTrimTimeout = -1;
   DEBUG ((DEBUG_INFO, "OC: Kernel quirks neutralised (T2 v8)\n"));
+  Config->Kernel.Scheme.FuzzyMatch   = FALSE;
+  Config->Kernel.Scheme.CustomKernel = FALSE;
+  DEBUG ((DEBUG_INFO, "OC: KC minimal, VirtualFS passthrough (T2 v11)\n"));
 
   Status = EnableVirtualFs (gBS, OcKernelFileOpen);
 
@@ -1596,8 +1613,7 @@ OcLoadKernelSupport (
       }
     }
 
-    DEBUG ((DEBUG_INFO, "OC: Kernel configure callback skipped (T2 v10)\n"));
-    (VOID) OcKernelConfigureCapabilities;
+    OcImageLoaderRegisterConfigure (OcKernelConfigureCapabilities);
   } else {
     DEBUG ((DEBUG_ERROR, "OC: Failed to enable vfs - %r\n", Status));
   }

@@ -153,7 +153,10 @@ OcMain (
   DEBUG_CODE_END ();
   DEBUG ((DEBUG_INFO, "OC: OcLoadAcpiSupport...\n"));
   OcLoadAcpiSupport (&mOpenCoreStorage, &mOpenCoreConfiguration);
-  DEBUG ((DEBUG_INFO, "OC: Platform/DevProps support skipped (T2 v9)\n"));
+  DEBUG ((DEBUG_INFO, "OC: OcLoadPlatformSupport...\n"));
+  OcLoadPlatformSupport (&mOpenCoreConfiguration, &mOpenCoreCpuInfo);
+  DEBUG ((DEBUG_INFO, "OC: OcLoadDevPropsSupport...\n"));
+  OcLoadDevPropsSupport (&mOpenCoreConfiguration);
   DEBUG ((DEBUG_INFO, "OC: OcMiscLateInit...\n"));
   OcMiscLateInit (Storage, &mOpenCoreConfiguration);
   DEBUG ((DEBUG_INFO, "OC: OcLoadKernelSupport...\n"));
