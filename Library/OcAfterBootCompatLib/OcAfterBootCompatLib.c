@@ -164,6 +164,7 @@ OcAbcInitialize (
 
   DEBUG ((DEBUG_INFO, "OCABC: Service overrides skipped except booter patches (T2 v6)\n"));
   InstallBooterPatchOnlyOverride (BootCompat);
+  InstallT2HardwareModelHook ();
 
   return EFI_SUCCESS;
 }

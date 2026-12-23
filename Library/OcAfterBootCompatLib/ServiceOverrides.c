@@ -1750,3 +1750,127 @@ InstallBooterPatchOnlyOverride (
 
   gBS->RestoreTPL (OriginalTpl);
 }
+
+//
+// T2 v16: narrow GetVariable hook for Sequoia manifest selection.
+//
+// Sequoia Preboot was personalised for j214kap and contains no
+// j140aap manifests. boot.efi reads HardwareModel from the
+// secure-boot GUID before the kernel (and T2Fixup) exists, builds
+// OS.dmg.root_hash.j140aap.im4m, does not find it, and forwards
+// no payload/manifest in boot_args, so the sealed root cannot be
+// authenticated. Writing the secure-boot namespace is dead:
+// firmware canonicalises reads immediately. Answer that one read
+// as j214kap instead, in boot services only. ApECID must pass
+// through with exact status and attributes or boot.efi's identity
+// defaults burst fires; ApBoardID is deliberately not answered
+// here (boot.efi never reads it, and the kernel BORD check must
+// stay an honest discriminator). The original GetVariable is
+// restored unconditionally at ExitBootServices so the kernel and
+// SEP inherit unmodified runtime services.
+//
+STATIC EFI_GET_VARIABLE         mT2OrgGetVariable;
+STATIC EFI_EXIT_BOOT_SERVICES   mT2OrgExitBootServices;
+STATIC BOOLEAN                  mT2HookRestored;
+STATIC BOOLEAN                  mT2HookLogged;
+
+STATIC EFI_GUID  mT2SecureBootGuid = {
+  0x94B73556, 0x2197, 0x4702,
+  { 0x82, 0xA8, 0x3E, 0x13, 0x37, 0xDA, 0xFB, 0xFB }
+};
+
+STATIC
+EFI_STATUS
+EFIAPI
+OcT2GetVariable (
+  IN     CHAR16    *VariableName,
+  IN     EFI_GUID  *VendorGuid,
+  OUT    UINT32    *Attributes OPTIONAL,
+  IN OUT UINTN     *DataSize,
+  OUT    VOID      *Data OPTIONAL
+  )
+{
+  if ((VariableName != NULL) && (VendorGuid != NULL) && (DataSize != NULL)
+      && CompareGuid (VendorGuid, &mT2SecureBootGuid)
+      && (StrCmp (VariableName, L"HardwareModel") == 0))
+  {
+    if (*DataSize < 16) {
+      *DataSize = 16;
+      return EFI_BUFFER_TOO_SMALL;
+    }
+
+    if (Data == NULL) {
+      return EFI_INVALID_PARAMETER;
+    }
+
+    CopyMem (Data, "j214kap", 8);
+    SetMem ((UINT8 *)Data + 8, 8, 0);
+    *DataSize = 16;
+    if (Attributes != NULL) {
+      *Attributes = EFI_VARIABLE_BOOTSERVICE_ACCESS
+                    | EFI_VARIABLE_RUNTIME_ACCESS;
+    }
+
+    if (!mT2HookLogged) {
+      mT2HookLogged = TRUE;
+      DEBUG ((DEBUG_INFO, "OCABC: T2 HardwareModel answered j214kap (v16)\n"));
+    }
+
+    return EFI_SUCCESS;
+  }
+
+  return mT2OrgGetVariable (
+           VariableName,
+           VendorGuid,
+           Attributes,
+           DataSize,
+           Data
+           );
+}
+
+STATIC
+EFI_STATUS
+EFIAPI
+OcT2ExitBootServices (
+  IN EFI_HANDLE  ImageHandle,
+  IN UINTN       MapKey
+  )
+{
+  if (!mT2HookRestored) {
+    mT2HookRestored  = TRUE;
+    gRT->GetVariable = mT2OrgGetVariable;
+    gRT->Hdr.CRC32   = 0;
+    gRT->Hdr.CRC32   = CalculateCrc32 (gRT, gRT->Hdr.HeaderSize);
+    DEBUG ((DEBUG_INFO, "OCABC: T2 GetVariable hook restored at EBS (v16)\n"));
+  }
+
+  return mT2OrgExitBootServices (ImageHandle, MapKey);
+}
+
+VOID
+InstallT2HardwareModelHook (
+  VOID
+  )
+{
+  EFI_TPL  OriginalTpl;
+
+  if (mT2OrgGetVariable != NULL) {
+    return;
+  }
+
+  OriginalTpl = gBS->RaiseTPL (TPL_HIGH_LEVEL);
+
+  mT2OrgGetVariable       = gRT->GetVariable;
+  mT2OrgExitBootServices  = gBS->ExitBootServices;
+  gRT->GetVariable        = OcT2GetVariable;
+  gBS->ExitBootServices   = OcT2ExitBootServices;
+
+  gRT->Hdr.CRC32 = 0;
+  gRT->Hdr.CRC32 = CalculateCrc32 (gRT, gRT->Hdr.HeaderSize);
+  gBS->Hdr.CRC32 = 0;
+  gBS->Hdr.CRC32 = CalculateCrc32 (gBS, gBS->Hdr.HeaderSize);
+
+  gBS->RestoreTPL (OriginalTpl);
+
+  DEBUG ((DEBUG_INFO, "OCABC: T2 HardwareModel GetVariable hook installed (v16)\n"));
+}

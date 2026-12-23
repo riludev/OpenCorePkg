@@ -488,6 +488,17 @@ InstallBooterPatchOnlyOverride (
   IN OUT BOOT_COMPAT_CONTEXT  *BootCompat
   );
 
+//
+// T2 v16: install a narrow GetVariable hook answering only
+// secure-boot GUID HardwareModel as j214kap for boot.efi manifest
+// selection, restored at ExitBootServices. Everything else,
+// including ApECID and ApBoardID, passes through untouched.
+//
+VOID
+InstallT2HardwareModelHook (
+  VOID
+  );
+
 /**
   Prepare virtual memory management environment for later usage.
 
