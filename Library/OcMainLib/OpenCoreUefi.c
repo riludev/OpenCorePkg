@@ -937,7 +937,7 @@ OcLoadUefiSupport (
 
   OcReinstallProtocols (Config);
 
-  DEBUG ((DEBUG_INFO, "OC: ImageLoader BS wrappers skipped (minimal OC v2, T2 bisection)\n"));
+  OcImageLoaderInit (Config->Booter.Quirks.ProtectUefiServices, Config->Booter.Quirks.FixupAppleEfiImages);
 
   OcLoadAppleSecureBoot (Config, CpuInfo);
 

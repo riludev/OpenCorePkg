@@ -515,7 +515,7 @@ OcMiscEarlyInit (
   // T2 bisection v2: watchdog status was 1 (enabled) and boot stalled
   // at that line; force it off regardless of config.
   gBS->SetWatchdogTimer (0, 0, 0, NULL);
-  DEBUG ((DEBUG_INFO, "OC: Watchdog forced off (minimal OC v2)\n"));
+  DEBUG ((DEBUG_INFO, "OC: Watchdog forced off (minimal OC v3)\n"));
 
   if (Config->Misc.Serial.Override) {
     //

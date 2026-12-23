@@ -209,7 +209,7 @@ OcLoadNvramSupport (
   IN OC_GLOBAL_CONFIG    *Config
   )
 {
-  DEBUG ((DEBUG_INFO, "OC: NVRAM support skipped (minimal OC v2, T2 bisection)\n"));
+  DEBUG ((DEBUG_INFO, "OC: NVRAM support skipped (minimal OC v3, T2 bisection)\n"));
   (VOID)Storage; (VOID)Config;
   return;
   OcLoadLegacyNvram (
