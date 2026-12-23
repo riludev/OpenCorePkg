@@ -497,7 +497,15 @@ OcKernelLoadKextsAndReserve (
   UINT32               Index;
   OC_KERNEL_ADD_ENTRY  *Kext;
 
-  *ReservedInfoSize = PRELINK_INFO_RESERVE_SIZE;
+  //
+  // T2 v13: tight KC reserve. Stock PRELINK_INFO_RESERVE_SIZE is 5 MB;
+  // Sequoia KC __PRELINK_INFO is 0x424000 and Sonoma 0x3DC000, and
+  // per-kext info reserve is added on top of this base below. 0x440000
+  // keeps headroom over both while removing ~0.75 MB of over-reserve
+  // from the KC allocation. T2Fixup stays config-controlled (v11
+  // allowlist), unlike the reverted v12 Lilu-only build.
+  //
+  *ReservedInfoSize = 0x440000;
   *ReservedExeSize  = 0;
   *NumReservedKexts = 0;
 
@@ -917,6 +925,15 @@ OcKernelReadAppleKernel (
   if (*LinkedExpansion == 0) {
     return EFI_UNSUPPORTED;
   }
+
+  DEBUG ((
+    DEBUG_INFO,
+    "OC: KC reserve info %X exe %X linked-expansion %X kexts %u (T2 v13 tight reserve)\n",
+    ReservedInfoSize,
+    *ReservedExeSize,
+    *LinkedExpansion,
+    NumReservedKexts
+    ));
 
   Result = BaseOverflowTriAddU32 (
              ReservedInfoSize,
@@ -1577,6 +1594,7 @@ OcLoadKernelSupport (
   Config->Kernel.Scheme.FuzzyMatch   = FALSE;
   Config->Kernel.Scheme.CustomKernel = FALSE;
   DEBUG ((DEBUG_INFO, "OC: KC minimal, VirtualFS passthrough (T2 v11)\n"));
+  DEBUG ((DEBUG_INFO, "OC: KC tight reserve/expansion (T2 v13)\n"));
 
   Status = EnableVirtualFs (gBS, OcKernelFileOpen);
 
