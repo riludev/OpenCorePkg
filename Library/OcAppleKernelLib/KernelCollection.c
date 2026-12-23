@@ -57,6 +57,55 @@ InternalKcGetKextFilesetSize (
   return Size;
 }
 
+//
+// T2 v14: write an Apple-conventional __REGION<n> name (next free
+// index) instead of __MOSCOW101 for the injected-kexts segment.
+// Layout, size and protections are unchanged; only the name differs,
+// isolating any name-based KC validation from structural effects.
+// Returns the region index used.
+//
+STATIC
+UINT32
+InternalKcWriteRegionSegmentName (
+  IN OUT PRELINKED_CONTEXT  *Context,
+  OUT    CHAR8              *SegmentName
+  )
+{
+  MACH_SEGMENT_COMMAND_64  *Segment;
+  UINT32                   RegionCount;
+  UINT32                   Index;
+  UINT32                   Divisor;
+  UINTN                    Pos;
+
+  RegionCount = 0;
+  for (
+       Segment = MachoGetNextSegment64 (&Context->PrelinkedMachContext, NULL);
+       Segment != NULL;
+       Segment = MachoGetNextSegment64 (&Context->PrelinkedMachContext, Segment)
+       )
+  {
+    if (CompareMem (Segment->SegmentName, KC_REGION_SEGMENT_PREFIX, sizeof (KC_REGION_SEGMENT_PREFIX) - 1) == 0) {
+      RegionCount++;
+    }
+  }
+
+  ZeroMem (SegmentName, sizeof (Segment->SegmentName));
+  CopyMem (SegmentName, KC_REGION_SEGMENT_PREFIX, sizeof (KC_REGION_SEGMENT_PREFIX) - 1);
+  Pos     = sizeof (KC_REGION_SEGMENT_PREFIX) - 1;
+  Index   = RegionCount;
+  Divisor = 1;
+  while (Index / Divisor >= 10) {
+    Divisor *= 10;
+  }
+
+  while (Divisor > 0) {
+    SegmentName[Pos++] = (CHAR8)('0' + (Index / Divisor) % 10);
+    Divisor /= 10;
+  }
+
+  return RegionCount;
+}
+
 STATIC
 VOID
 InternalKcWriteCommandHeaders (
@@ -69,6 +118,7 @@ InternalKcWriteCommandHeaders (
   MACH_LOAD_COMMAND_PTR  Command;
   MACH_HEADER_64         *KextHeader;
   UINTN                  StringSize;
+  UINT32                 RegionIndex;
 
   Command.Address = (UINTN)MachHeader->Commands + MachHeader->CommandsSize;
 
@@ -119,11 +169,17 @@ InternalKcWriteCommandHeaders (
   //
   Command.Segment64->CommandType = MACH_LOAD_COMMAND_SEGMENT_64;
   Command.Segment64->CommandSize = sizeof (MACH_SEGMENT_COMMAND_64);
-  CopyMem (Command.Segment64->SegmentName, KC_MOSCOW_SEGMENT, sizeof (KC_MOSCOW_SEGMENT));
-  ZeroMem (
-    &Command.Segment64->SegmentName[sizeof (KC_MOSCOW_SEGMENT)],
-    sizeof (Command.Segment64->SegmentName) - sizeof (KC_MOSCOW_SEGMENT)
-    );
+  //
+  // T2 v14: Apple-conventional __REGION<n> name instead of
+  // KC_MOSCOW_SEGMENT (__MOSCOW101). Nothing else about the
+  // segment changes.
+  //
+  RegionIndex = InternalKcWriteRegionSegmentName (Context, Command.Segment64->SegmentName);
+  DEBUG ((
+    DEBUG_INFO,
+    "OCAK: KC kexts segment __REGION%u, old info __PRELINK_OLD (T2 v14)\n",
+    RegionIndex
+    ));
   Command.Segment64->VirtualAddress = Context->KextsVmAddress;
   Command.Segment64->FileOffset     = Context->KextsFileOffset;
   //
@@ -167,10 +223,16 @@ InternalKcWriteCommandHeaders (
 
   //
   // Must choose a different name to avoid collisions.
+  // T2 v14: __PRELINK_OLD/__info_old instead of
+  // __KREMLIN_START/__kremlin_start, zero-padded. The duplicate
+  // __PRELINK_INFO segment above and all layout are unchanged.
   //
-  CopyMem (Context->PrelinkedInfoSegment->Segment64.SegmentName, "__KREMLIN_START", sizeof ("__KREMLIN_START"));
-  CopyMem (Context->PrelinkedInfoSection->Section64.SegmentName, "__KREMLIN_START", sizeof ("__KREMLIN_START"));
-  CopyMem (Context->PrelinkedInfoSection->Section64.SectionName, "__kremlin_start", sizeof ("__kremlin_start"));
+  ZeroMem (Context->PrelinkedInfoSegment->Segment64.SegmentName, sizeof (Context->PrelinkedInfoSegment->Segment64.SegmentName));
+  CopyMem (Context->PrelinkedInfoSegment->Segment64.SegmentName, "__PRELINK_OLD", sizeof ("__PRELINK_OLD"));
+  ZeroMem (Context->PrelinkedInfoSection->Section64.SegmentName, sizeof (Context->PrelinkedInfoSection->Section64.SegmentName));
+  CopyMem (Context->PrelinkedInfoSection->Section64.SegmentName, "__PRELINK_OLD", sizeof ("__PRELINK_OLD"));
+  ZeroMem (Context->PrelinkedInfoSection->Section64.SectionName, sizeof (Context->PrelinkedInfoSection->Section64.SectionName));
+  CopyMem (Context->PrelinkedInfoSection->Section64.SectionName, "__info_old", sizeof ("__info_old"));
 
   //
   // Refresh Mach-O header constants to include the new segment command.
