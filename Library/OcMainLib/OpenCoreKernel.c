@@ -1596,7 +1596,8 @@ OcLoadKernelSupport (
       }
     }
 
-    OcImageLoaderRegisterConfigure (OcKernelConfigureCapabilities);
+    DEBUG ((DEBUG_INFO, "OC: Kernel configure callback skipped (T2 v10)\n"));
+    (VOID) OcKernelConfigureCapabilities;
   } else {
     DEBUG ((DEBUG_ERROR, "OC: Failed to enable vfs - %r\n", Status));
   }

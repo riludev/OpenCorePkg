@@ -919,7 +919,8 @@ OcLoadUefiSupport (
 
   OcReinstallProtocols (Config);
 
-  OcImageLoaderInit (Config->Booter.Quirks.ProtectUefiServices, Config->Booter.Quirks.FixupAppleEfiImages);
+  OcImageLoaderInit (FALSE, FALSE);
+  DEBUG ((DEBUG_INFO, "OC: ImageLoader minimal (T2 v10)\n"));
 
   OcLoadAppleSecureBoot (Config, CpuInfo);
 

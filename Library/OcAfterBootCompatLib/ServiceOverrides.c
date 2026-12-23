@@ -937,6 +937,9 @@ InternalEfiBootRtGetKcgOffset (
   IN  UINTN                     SourceSize
   )
 {
+  DEBUG ((DEBUG_INFO, "OCABC: KCG probe skipped (T2 v10)\n"));
+  *KcgSize = 0;
+  return 0;
   EFI_STATUS                 Status;
   BOOLEAN                    Overflow;
   EFI_HANDLE                 EfiBootRtCopyHandle;
