@@ -162,7 +162,36 @@ OcAbcInitialize (
 
   BootCompat->CpuInfo = CpuInfo;
 
-  InstallServiceOverrides (BootCompat);
+  //
+  // T2 bisection (the one new variable vs the ACPI+KC+KCG baseline):
+  // do not install any ABC service overrides. This removes, as one
+  // bundle, the eight Boot Services wrappers (AllocatePages, FreePages,
+  // GetMemoryMap, AllocatePool, FreePool, ExitBootServices, LoadImage,
+  // StartImage) and the GetVariable/SetVirtualAddressMap hook
+  // registration with OpenRuntime. boot.efi and XNU then see native
+  // Apple firmware services throughout, including native LoadImage for
+  // EfiBootRt and native ExitBootServices/SetVirtualAddressMap.
+  //
+  // Why this is interpretable on this machine: real Apple hardware,
+  // Startup Security = No Security, Sonoma is a supported OS for this
+  // board, and every booter quirk that would make the wrappers do real
+  // work (AvoidRuntimeDefrag, SetupVirtualMap, RebuildAppleMemoryMap,
+  // DevirtualiseMmio, ProtectMemoryRegions, SyncRuntimePermissions,
+  // AllowRelocationBlock, ProvideCustomSlide, ForceExitBootServices,
+  // ProtectUefiServices, DisableVariableWrite, EnableWriteUnprotector,
+  // ClearTaskSwitchBit, SignalAppleOS) is off in the test config, so
+  // the wrappers are pass-through except for StartImage side effects.
+  //
+  // Known side effects of removing StartImage, accepted for this test:
+  // no booter patches (Skip Board ID is unnecessary on supported
+  // Sonoma, SkipLogo is cosmetic), no VMware protocol install, no
+  // AppleMapPrepareBooterState memory pool, no FwRuntime config push
+  // (RestrictedVariables/ProtectSecureBoot/boot-var redirect stay at
+  // OpenRuntime defaults), and scheduled ExitBootServices handlers
+  // (audio/input cleanup) do not run. OpenRuntime itself still loads
+  // and still wraps Runtime Services -- that is the next variable.
+  //
+  DEBUG ((DEBUG_INFO, "OCABC: Service overrides skipped (T2 bisection)\n"));
 
   return EFI_SUCCESS;
 }

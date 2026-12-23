@@ -217,6 +217,20 @@ OcLoadAcpiSupport (
   EFI_STATUS       Status;
   OC_ACPI_CONTEXT  Context;
 
+  //
+  // T2 bisection baseline (already tested): preserve native ACPI root
+  // tables exactly as firmware handed them over. Stock OpenCore always
+  // rebuilds XSDT/RSDT in new ACPINVS allocations and rewrites the
+  // firmware RSDP pointers, even with an empty ACPI config. This test
+  // config has no ACPI Add/Delete/Patch entries and all ACPI quirks
+  // off, so skipping ACPI support entirely loses nothing configured.
+  // Result of that test: native MSI order restored, data hang persists.
+  //
+  DEBUG ((DEBUG_INFO, "OC: ACPI support skipped (native tables preserved)\n"));
+  (VOID)Storage;
+  (VOID)Config;
+  return;
+
   Status = AcpiInitContext (&Context);
 
   if (EFI_ERROR (Status)) {

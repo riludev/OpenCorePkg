@@ -209,6 +209,18 @@ OcLoadNvramSupport (
   IN OC_GLOBAL_CONFIG    *Config
   )
 {
+  //
+  // T2 bisection, minimal-OC bundle: no NVRAM injection at all -- no
+  // legacy NVRAM load, no Delete/Add variable writes, no version
+  // report variable. boot-args/csr-active-config therefore come from
+  // whatever is already in native NVRAM; verify spoof=0 there before
+  // booting (config NVRAM Add will NOT be applied on this build).
+  //
+  DEBUG ((DEBUG_INFO, "OC: NVRAM support skipped (minimal OC, T2 bisection)\n"));
+  (VOID)Storage;
+  (VOID)Config;
+  return;
+
   OcLoadLegacyNvram (
     Storage,
     &Config->Nvram.Legacy,

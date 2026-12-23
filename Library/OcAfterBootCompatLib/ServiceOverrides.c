@@ -913,6 +913,7 @@ InternalIsEfiBootRt (
 }
 
 #ifdef MDE_CPU_X64
+#if 0 /* T2 bisection: KCG probe disabled, see OcLoadImage */
 
 /*
   Retrieves the offset of the kernel call gate in EfiBootRt.
@@ -1024,6 +1025,7 @@ InternalEfiBootRtGetKcgOffset (
   return KcgOffset;
 }
 
+#endif /* T2 bisection */
 #endif
 
 /**
@@ -1090,11 +1092,7 @@ OcLoadImage (
   }
 
  #if defined (MDE_CPU_X64)
-  EFI_STATUS                 LoadImageStatus;
-  EFI_STATUS                 Status;
-  EFI_LOADED_IMAGE_PROTOCOL  *LoadedImage;
-  UINTN                      KcgOffset;
-  UINTN                      KcgSize;
+  EFI_STATUS  LoadImageStatus;
 
   LoadImageStatus = OcImageLoaderLoad (
                       BootPolicy,
@@ -1109,6 +1107,17 @@ OcLoadImage (
     return LoadImageStatus;
   }
 
+  //
+  // T2 bisection baseline (already tested): load the real EfiBootRt
+  // exactly as stock, then stop. Skip InternalEfiBootRtGetKcgOffset,
+  // which loads AND starts a second copy of EfiBootRt just to read its
+  // KCG address, and skip AppleMapPrepareKernelJump64. Result:
+  // recovery pass, Sonoma data hung (unhealed). KCG probe exonerated.
+  //
+  DEBUG ((DEBUG_INFO, "OCABC: EfiBootRt KCG probe skipped (T2 bisection)\n"));
+  return LoadImageStatus;
+
+#if 0
   //
   // Retrieve the EfiBootRt kernel call gate location.
   //
@@ -1155,6 +1164,7 @@ OcLoadImage (
     ));
 
   return LoadImageStatus;
+#endif
  #elif defined (MDE_CPU_IA32)
   //
   // Something is completely borked if we are here in 32-bit mode.

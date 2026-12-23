@@ -1,0 +1,62 @@
+name: Build Fast (DEBUG X64 CLANGPDB)
+
+on:
+  workflow_dispatch:
+  push:
+    paths:
+      - 'Library/**'
+      - 'Include/**'
+      - 'Application/**'
+      - 'Platform/**'
+      - 'OpenCorePkg.dsc'
+      - 'OpenCorePkg.dec'
+      - 'OpenCorePkg.fdf'
+      - '.github/workflows/build-fast.yml'
+
+concurrency:
+  group: build-fast-${{ github.ref }}
+  cancel-in-progress: true
+
+env:
+  PROJECT_TYPE: UEFI
+  FORCE_INSTALL: 1
+  HAS_OPENSSL_BUILD: 1
+  HAS_OPENSSL_W32BUILD: 0
+  WERROR: 1
+  TOOLCHAINS: CLANGPDB
+  ARCHS: X64
+  TARGETS: DEBUG
+
+jobs:
+  build-fast:
+    name: Linux CLANGPDB DEBUG X64 only
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@v6
+
+      - name: Apply Docker AppArmor settings
+        run: |
+          src=$(/usr/bin/curl -LfsS https://raw.githubusercontent.com/acidanthera/ocbuild/master/docker-apparmor.sh) && eval "$src" || exit 1
+
+      - name: Use Docker in rootless mode
+        uses: ScribeMD/rootless-docker@0.2.2
+
+      # Required first: builds EDK2 BaseTools (VfrCompile etc.) in the
+      # shared UDK tree that build-oc then reuses. Skipping this step
+      # fails build-oc with "BaseTools C Tool binary was not found
+      # (VfrCompile)". Restricted to DEBUG/X64/CLANGPDB like build-oc.
+      - name: Build BaseTools via build-duet DEBUG X64 CLANGPDB
+        run: docker compose run -e ARCHS=X64 -e TARGETS=DEBUG -e TOOLCHAINS=CLANGPDB build-duet
+
+      - name: Build OpenCore DEBUG X64 CLANGPDB
+        run: docker compose run -e ARCHS=X64 -e TARGETS=DEBUG -e TOOLCHAINS=CLANGPDB build-oc
+
+      - name: Show artifacts
+        run: ls -lh Binaries/ || true
+
+      - name: Upload DEBUG artifact
+        uses: actions/upload-artifact@v6
+        with:
+          name: OpenCore-DEBUG-X64-CLANGPDB-fast
+          path: Binaries/*DEBUG*.zip
+          if-no-files-found: error

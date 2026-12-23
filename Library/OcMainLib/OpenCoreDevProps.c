@@ -44,6 +44,26 @@ OcLoadDevPropsSupport (
   EFI_DEVICE_PATH_PROTOCOL                    *DevicePath;
   UINTN                                       OriginalSize;
 
+  //
+  // T2 bisection, minimal-OC bundle: no device-properties pass (Add/
+  // Delete are empty in the test config; this also avoids locating/
+  // installing the DevicePathPropertyDatabase protocol).
+  //
+  DEBUG ((DEBUG_INFO, "OC: Device properties skipped (minimal OC, T2 bisection)\n"));
+  (VOID)Config;
+  (VOID)Status;
+  (VOID)DeviceIndex;
+  (VOID)PropertyIndex;
+  (VOID)PropertyDatabase;
+  (VOID)PropertyMap;
+  (VOID)AsciiDevicePath;
+  (VOID)UnicodeDevicePath;
+  (VOID)AsciiProperty;
+  (VOID)UnicodeProperty;
+  (VOID)DevicePath;
+  (VOID)OriginalSize;
+  return;
+
   PropertyDatabase = OcDevicePathPropertyInstallProtocol (FALSE);
   if (PropertyDatabase == NULL) {
     DEBUG ((DEBUG_ERROR, "OC: Device property database protocol is missing\n"));

@@ -1539,6 +1539,21 @@ OcLoadKernelSupport (
   EFI_STATUS         Status;
   EFI_FILE_PROTOCOL  *Root;
 
+  //
+  // T2 bisection baseline (already tested): do not enable VirtualFS, so
+  // boot.efi reads the kernel collection exactly as Apple shipped it --
+  // no KC rebuild/re-serialisation, no kext injection, no kernel
+  // quirks/patches applied by OpenCore. This also disables T2Fixup
+  // injection, so interpretable targets are spoof=0 boots only
+  // (Sequoia installer recovery, Sonoma data). Result: recovery pass,
+  // Sonoma data powered off. KC rebuild exonerated.
+  //
+  DEBUG ((DEBUG_INFO, "OC: Kernel support skipped (no VirtualFS/KC rebuild)\n"));
+  (VOID)Storage;
+  (VOID)Config;
+  (VOID)CpuInfo;
+  return;
+
   Status = EnableVirtualFs (gBS, OcKernelFileOpen);
 
   if (!EFI_ERROR (Status)) {

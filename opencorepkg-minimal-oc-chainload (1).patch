@@ -1,0 +1,393 @@
+diff --git a/Library/OcAfterBootCompatLib/OcAfterBootCompatLib.c b/Library/OcAfterBootCompatLib/OcAfterBootCompatLib.c
+index 6dbfc84..97fce27 100644
+--- a/Library/OcAfterBootCompatLib/OcAfterBootCompatLib.c
++++ b/Library/OcAfterBootCompatLib/OcAfterBootCompatLib.c
+@@ -162,7 +162,36 @@ OcAbcInitialize (
+ 
+   BootCompat->CpuInfo = CpuInfo;
+ 
+-  InstallServiceOverrides (BootCompat);
++  //
++  // T2 bisection (the one new variable vs the ACPI+KC+KCG baseline):
++  // do not install any ABC service overrides. This removes, as one
++  // bundle, the eight Boot Services wrappers (AllocatePages, FreePages,
++  // GetMemoryMap, AllocatePool, FreePool, ExitBootServices, LoadImage,
++  // StartImage) and the GetVariable/SetVirtualAddressMap hook
++  // registration with OpenRuntime. boot.efi and XNU then see native
++  // Apple firmware services throughout, including native LoadImage for
++  // EfiBootRt and native ExitBootServices/SetVirtualAddressMap.
++  //
++  // Why this is interpretable on this machine: real Apple hardware,
++  // Startup Security = No Security, Sonoma is a supported OS for this
++  // board, and every booter quirk that would make the wrappers do real
++  // work (AvoidRuntimeDefrag, SetupVirtualMap, RebuildAppleMemoryMap,
++  // DevirtualiseMmio, ProtectMemoryRegions, SyncRuntimePermissions,
++  // AllowRelocationBlock, ProvideCustomSlide, ForceExitBootServices,
++  // ProtectUefiServices, DisableVariableWrite, EnableWriteUnprotector,
++  // ClearTaskSwitchBit, SignalAppleOS) is off in the test config, so
++  // the wrappers are pass-through except for StartImage side effects.
++  //
++  // Known side effects of removing StartImage, accepted for this test:
++  // no booter patches (Skip Board ID is unnecessary on supported
++  // Sonoma, SkipLogo is cosmetic), no VMware protocol install, no
++  // AppleMapPrepareBooterState memory pool, no FwRuntime config push
++  // (RestrictedVariables/ProtectSecureBoot/boot-var redirect stay at
++  // OpenRuntime defaults), and scheduled ExitBootServices handlers
++  // (audio/input cleanup) do not run. OpenRuntime itself still loads
++  // and still wraps Runtime Services -- that is the next variable.
++  //
++  DEBUG ((DEBUG_INFO, "OCABC: Service overrides skipped (T2 bisection)\n"));
+ 
+   return EFI_SUCCESS;
+ }
+diff --git a/Library/OcAfterBootCompatLib/ServiceOverrides.c b/Library/OcAfterBootCompatLib/ServiceOverrides.c
+index ecd884d..2337d81 100644
+--- a/Library/OcAfterBootCompatLib/ServiceOverrides.c
++++ b/Library/OcAfterBootCompatLib/ServiceOverrides.c
+@@ -907,6 +907,7 @@ InternalIsEfiBootRt (
+ }
+ 
+ #ifdef MDE_CPU_X64
++#if 0 /* T2 bisection: KCG probe disabled, see OcLoadImage */
+ 
+ /*
+   Retrieves the offset of the kernel call gate in EfiBootRt.
+@@ -1018,6 +1019,7 @@ InternalEfiBootRtGetKcgOffset (
+   return KcgOffset;
+ }
+ 
++#endif /* T2 bisection */
+ #endif
+ 
+ /**
+@@ -1084,11 +1086,7 @@ OcLoadImage (
+   }
+ 
+  #if defined (MDE_CPU_X64)
+-  EFI_STATUS                 LoadImageStatus;
+-  EFI_STATUS                 Status;
+-  EFI_LOADED_IMAGE_PROTOCOL  *LoadedImage;
+-  UINTN                      KcgOffset;
+-  UINTN                      KcgSize;
++  EFI_STATUS  LoadImageStatus;
+ 
+   LoadImageStatus = OcImageLoaderLoad (
+                       BootPolicy,
+@@ -1103,6 +1101,17 @@ OcLoadImage (
+     return LoadImageStatus;
+   }
+ 
++  //
++  // T2 bisection baseline (already tested): load the real EfiBootRt
++  // exactly as stock, then stop. Skip InternalEfiBootRtGetKcgOffset,
++  // which loads AND starts a second copy of EfiBootRt just to read its
++  // KCG address, and skip AppleMapPrepareKernelJump64. Result:
++  // recovery pass, Sonoma data hung (unhealed). KCG probe exonerated.
++  //
++  DEBUG ((DEBUG_INFO, "OCABC: EfiBootRt KCG probe skipped (T2 bisection)\n"));
++  return LoadImageStatus;
++
++#if 0
+   //
+   // Retrieve the EfiBootRt kernel call gate location.
+   //
+@@ -1149,6 +1158,7 @@ OcLoadImage (
+     ));
+ 
+   return LoadImageStatus;
++#endif
+  #elif defined (MDE_CPU_IA32)
+   //
+   // Something is completely borked if we are here in 32-bit mode.
+diff --git a/Library/OcMainLib/OpenCoreAcpi.c b/Library/OcMainLib/OpenCoreAcpi.c
+index c1e5d24..44b8d1d 100644
+--- a/Library/OcMainLib/OpenCoreAcpi.c
++++ b/Library/OcMainLib/OpenCoreAcpi.c
+@@ -217,6 +217,20 @@ OcLoadAcpiSupport (
+   EFI_STATUS       Status;
+   OC_ACPI_CONTEXT  Context;
+ 
++  //
++  // T2 bisection baseline (already tested): preserve native ACPI root
++  // tables exactly as firmware handed them over. Stock OpenCore always
++  // rebuilds XSDT/RSDT in new ACPINVS allocations and rewrites the
++  // firmware RSDP pointers, even with an empty ACPI config. This test
++  // config has no ACPI Add/Delete/Patch entries and all ACPI quirks
++  // off, so skipping ACPI support entirely loses nothing configured.
++  // Result of that test: native MSI order restored, data hang persists.
++  //
++  DEBUG ((DEBUG_INFO, "OC: ACPI support skipped (native tables preserved)\n"));
++  (VOID)Storage;
++  (VOID)Config;
++  return;
++
+   Status = AcpiInitContext (&Context);
+ 
+   if (EFI_ERROR (Status)) {
+diff --git a/Library/OcMainLib/OpenCoreDevProps.c b/Library/OcMainLib/OpenCoreDevProps.c
+index ec9d436..25cb3dd 100644
+--- a/Library/OcMainLib/OpenCoreDevProps.c
++++ b/Library/OcMainLib/OpenCoreDevProps.c
+@@ -44,6 +44,26 @@ OcLoadDevPropsSupport (
+   EFI_DEVICE_PATH_PROTOCOL                    *DevicePath;
+   UINTN                                       OriginalSize;
+ 
++  //
++  // T2 bisection, minimal-OC bundle: no device-properties pass (Add/
++  // Delete are empty in the test config; this also avoids locating/
++  // installing the DevicePathPropertyDatabase protocol).
++  //
++  DEBUG ((DEBUG_INFO, "OC: Device properties skipped (minimal OC, T2 bisection)\n"));
++  (VOID)Config;
++  (VOID)Status;
++  (VOID)DeviceIndex;
++  (VOID)PropertyIndex;
++  (VOID)PropertyDatabase;
++  (VOID)PropertyMap;
++  (VOID)AsciiDevicePath;
++  (VOID)UnicodeDevicePath;
++  (VOID)AsciiProperty;
++  (VOID)UnicodeProperty;
++  (VOID)DevicePath;
++  (VOID)OriginalSize;
++  return;
++
+   PropertyDatabase = OcDevicePathPropertyInstallProtocol (FALSE);
+   if (PropertyDatabase == NULL) {
+     DEBUG ((DEBUG_ERROR, "OC: Device property database protocol is missing\n"));
+diff --git a/Library/OcMainLib/OpenCoreKernel.c b/Library/OcMainLib/OpenCoreKernel.c
+index 4837f0b..9586f10 100644
+--- a/Library/OcMainLib/OpenCoreKernel.c
++++ b/Library/OcMainLib/OpenCoreKernel.c
+@@ -1536,6 +1536,21 @@ OcLoadKernelSupport (
+   EFI_STATUS         Status;
+   EFI_FILE_PROTOCOL  *Root;
+ 
++  //
++  // T2 bisection baseline (already tested): do not enable VirtualFS, so
++  // boot.efi reads the kernel collection exactly as Apple shipped it --
++  // no KC rebuild/re-serialisation, no kext injection, no kernel
++  // quirks/patches applied by OpenCore. This also disables T2Fixup
++  // injection, so interpretable targets are spoof=0 boots only
++  // (Sequoia installer recovery, Sonoma data). Result: recovery pass,
++  // Sonoma data powered off. KC rebuild exonerated.
++  //
++  DEBUG ((DEBUG_INFO, "OC: Kernel support skipped (no VirtualFS/KC rebuild)\n"));
++  (VOID)Storage;
++  (VOID)Config;
++  (VOID)CpuInfo;
++  return;
++
+   Status = EnableVirtualFs (gBS, OcKernelFileOpen);
+ 
+   if (!EFI_ERROR (Status)) {
+diff --git a/Library/OcMainLib/OpenCoreNvram.c b/Library/OcMainLib/OpenCoreNvram.c
+index 11523ab..3136f77 100644
+--- a/Library/OcMainLib/OpenCoreNvram.c
++++ b/Library/OcMainLib/OpenCoreNvram.c
+@@ -209,6 +209,18 @@ OcLoadNvramSupport (
+   IN OC_GLOBAL_CONFIG    *Config
+   )
+ {
++  //
++  // T2 bisection, minimal-OC bundle: no NVRAM injection at all -- no
++  // legacy NVRAM load, no Delete/Add variable writes, no version
++  // report variable. boot-args/csr-active-config therefore come from
++  // whatever is already in native NVRAM; verify spoof=0 there before
++  // booting (config NVRAM Add will NOT be applied on this build).
++  //
++  DEBUG ((DEBUG_INFO, "OC: NVRAM support skipped (minimal OC, T2 bisection)\n"));
++  (VOID)Storage;
++  (VOID)Config;
++  return;
++
+   OcLoadLegacyNvram (
+     Storage,
+     &Config->Nvram.Legacy,
+diff --git a/Library/OcMainLib/OpenCorePlatform.c b/Library/OcMainLib/OpenCorePlatform.c
+index ed0e40d..5b76414 100644
+--- a/Library/OcMainLib/OpenCorePlatform.c
++++ b/Library/OcMainLib/OpenCorePlatform.c
+@@ -770,6 +770,26 @@ OcLoadPlatformSupport (
+   BOOLEAN                UseOemMlb;
+   BOOLEAN                UseOemRom;
+ 
++  //
++  // T2 bisection, minimal-OC bundle: no platform support pass. With
++  // Automatic/UpdateSmbios/UpdateDataHub/UpdateNvram all off in the
++  // test config this only read SMBIOS; skipping removes even that.
++  //
++  DEBUG ((DEBUG_INFO, "OC: Platform support skipped (minimal OC, T2 bisection)\n"));
++  (VOID)Config;
++  (VOID)CpuInfo;
++  (VOID)SmbiosUpdateMode;
++  (VOID)InfoData;
++  (VOID)UsedMacInfo;
++  (VOID)Status;
++  (VOID)SmbiosTable;
++  (VOID)ExposeOem;
++  (VOID)UseOemSerial;
++  (VOID)UseOemUuid;
++  (VOID)UseOemMlb;
++  (VOID)UseOemRom;
++  return;
++
+   if (Config->PlatformInfo.Automatic) {
+     GetMacInfo (OC_BLOB_GET (&Config->PlatformInfo.Generic.SystemProductName), &InfoData);
+     UsedMacInfo  = &InfoData;
+diff --git a/Library/OcMainLib/OpenCoreUefi.c b/Library/OcMainLib/OpenCoreUefi.c
+index 9591fa0..19476ce 100644
+--- a/Library/OcMainLib/OpenCoreUefi.c
++++ b/Library/OcMainLib/OpenCoreUefi.c
+@@ -130,6 +130,28 @@ OcLoadDrivers (
+                  || (LoadEarly != DriverEntry->LoadEarly)
+                     );
+ 
++    //
++    // T2 bisection (the one new variable vs the ACPI+KC+KCG+ABC
++    // baseline, which powered off on healed Sonoma data): never load
++    // OpenRuntime.efi, so RedirectRuntimeServices never runs and
++    // boot.efi/XNU keep native Apple Runtime Services -- no wrapped
++    // Get/SetVariable, GetNextVariableName, time, wakeup, monotonic
++    // count, ResetSystem or SetVirtualAddressMap, and no runtime
++    // translate-addresses event. Safe on this baseline: ABC service
++    // overrides (the only rendezvous consumer) are already disabled,
++    // RequestBootVarRouting is off, and OcVariableLib treats a
++    // missing FwRuntime protocol as NULL/no protection override.
++    //
++    if ((DriverFileName != NULL)
++        && (AsciiStriCmp (DriverFileName, "OpenRuntime.efi") == 0))
++    {
++      SkipDriver = TRUE;
++      DEBUG ((
++        DEBUG_INFO,
++        "OC: OpenRuntime skipped, native RT preserved (T2 bisection)\n"
++        ));
++    }
++
+     //
+     // Avoid showing skipped lines at early load since this can be several
+     // lines and is basically duplicate info; this also avoids too much
+@@ -392,6 +414,20 @@ OcReinstallProtocols (
+   BOOLEAN      InstallAppleEvent;
+   BOOLEAN      OverrideAppleEvent;
+ 
++  //
++  // T2 bisection, minimal-OC bundle: install/reinstall no protocols.
++  // Native Apple firmware protocols (DataHub, BootPolicy, AppleEvent,
++  // KeyMap, SMC I/O, debug log, UI theme, ...) stay exactly as
++  // firmware provided them. Picker input uses the native AppleEvent/
++  // KeyMap protocols, which exist on real Apple hardware.
++  //
++  DEBUG ((DEBUG_INFO, "OC: Protocol overrides skipped (minimal OC, T2 bisection)\n"));
++  (VOID)Config;
++  (VOID)AppleEventMode;
++  (VOID)InstallAppleEvent;
++  (VOID)OverrideAppleEvent;
++  return;
++
+   if (OcAudioInstallProtocols (
+         Config->Uefi.ProtocolOverrides.AppleAudio,
+         Config->Uefi.Audio.DisconnectHda
+@@ -514,6 +550,23 @@ OcLoadAppleSecureBoot (
+   CONST CHAR8                 *DmgLoading;
+   UINT8                       SecureBootPolicy;
+ 
++  //
++  // T2 bisection, minimal-OC bundle: do not install OC AppleImg4 /
++  // AppleSecureBoot protocol overrides either (stock installs them
++  // even with SecureBootModel=Disabled), and do not bootstrap any
++  // IMG4/SB NVRAM values. Native firmware protocols remain.
++  //
++  DEBUG ((DEBUG_INFO, "OC: Apple Secure Boot protocols skipped (minimal OC, T2 bisection)\n"));
++  (VOID)Config;
++  (VOID)CpuInfo;
++  (VOID)Status;
++  (VOID)SecureBoot;
++  (VOID)SecureBootModel;
++  (VOID)RealSecureBootModel;
++  (VOID)DmgLoading;
++  (VOID)SecureBootPolicy;
++  return;
++
+   SecureBootModel = OC_BLOB_GET (&Config->Misc.Security.SecureBootModel);
+   if ((AsciiStrCmp (SecureBootModel, OC_SB_MODEL_DEFAULT) == 0) || (SecureBootModel[0] == '\0')) {
+     SecureBootModel = OcGetDefaultSecureBootModel (Config, CpuInfo);
+@@ -915,7 +968,17 @@ OcLoadUefiSupport (
+ 
+   OcReinstallProtocols (Config);
+ 
+-  OcImageLoaderInit (Config->Booter.Quirks.ProtectUefiServices, Config->Booter.Quirks.FixupAppleEfiImages);
++  //
++  // T2 bisection, minimal-OC bundle: do NOT call OcImageLoaderInit.
++  // Stock OpenCore always wraps gBS LoadImage/StartImage/UnloadImage/
++  // Exit there, even with ABC service overrides disabled, so every
++  // prior test still chainloaded boot.efi (and boot.efi loaded
++  // EfiBootRt) through OC Boot Services wrappers. Skipping it leaves
++  // native firmware LoadImage/StartImage for the picker entry,
++  // boot.efi and EfiBootRt. ProtectUefiServices/FixupAppleEfiImages
++  // are off in the test config, so nothing configured is lost.
++  //
++  DEBUG ((DEBUG_INFO, "OC: ImageLoader BS wrappers skipped (minimal OC, T2 bisection)\n"));
+ 
+   OcLoadAppleSecureBoot (Config, CpuInfo);
+ 
+@@ -952,13 +1015,12 @@ OcLoadUefiSupport (
+   //
+   // Inform platform support whether we want Boot#### routing or not.
+   //
+-  OcSetSystemVariable (
+-    OC_BOOT_REDIRECT_VARIABLE_NAME,
+-    OPEN_CORE_INT_NVRAM_ATTR,
+-    sizeof (Config->Uefi.Quirks.RequestBootVarRouting),
+-    &Config->Uefi.Quirks.RequestBootVarRouting,
+-    NULL
+-    );
++  //
++  // T2 bisection, minimal-OC bundle: no boot-redirect NVRAM write
++  // (RequestBootVarRouting is already off; this removes the write
++  // itself, part of the no-NVRAM-injection bundle).
++  //
++  DEBUG ((DEBUG_INFO, "OC: Boot redirect variable skipped (minimal OC, T2 bisection)\n"));
+ 
+   if (Config->Uefi.Quirks.UnblockFsConnect) {
+     OcUnblockUnmountedPartitions ();
+@@ -993,7 +1055,17 @@ OcLoadUefiSupport (
+   //
+   OcReserveMemory (Config);
+ 
+-  if (Config->Uefi.ConnectDrivers) {
++  //
++  // T2 bisection, minimal-OC bundle: never recursively connect
++  // drivers, regardless of config ConnectDrivers. Drivers still load
++  // via the else branch (OpenRuntime is force-skipped by the baseline
++  // hunk; the rest are disabled in config), but no ConnectController
++  // sweep binds RP01/IOBC/SEPM/ADIO or anything else before boot.efi.
++  // APFS jumpstart below is kept: without it the picker may not list
++  // the Sonoma APFS volume at all, making the test uninterpretable.
++  //
++  DEBUG ((DEBUG_INFO, "OC: Driver connect skipped (minimal OC, T2 bisection)\n"));
++  if (FALSE && Config->Uefi.ConnectDrivers) {
+     OcLoadDrivers (Storage, Config, &DriversToConnect, FALSE);
+     DEBUG ((DEBUG_INFO, "OC: Connecting drivers...\n"));
+     if (DriversToConnect != NULL) {
+@@ -1051,11 +1123,12 @@ OcLoadUefiSupport (
+ 
+   OcLoadUefiAudioSupport (Storage, Config);
+ 
+-  gBS->CreateEvent (
+-         EVT_SIGNAL_EXIT_BOOT_SERVICES,
+-         TPL_CALLBACK,
+-         OcExitBootServicesHandler,
+-         Config,
+-         &Event
+-         );
++  //
++  // T2 bisection, minimal-OC bundle: no OC ExitBootServices event
++  // handler (its quirks, ReleaseUsbOwnership/ExitBootServicesDelay,
++  // are off in the test config anyway).
++  //
++  DEBUG ((DEBUG_INFO, "OC: ExitBootServices handler skipped (minimal OC, T2 bisection)\n"));
++  (VOID)Event;
++  (VOID)OcExitBootServicesHandler;
+ }
