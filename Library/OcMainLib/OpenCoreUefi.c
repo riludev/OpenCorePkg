@@ -131,28 +131,6 @@ OcLoadDrivers (
                     );
 
     //
-    // T2 bisection (the one new variable vs the ACPI+KC+KCG+ABC
-    // baseline, which powered off on healed Sonoma data): never load
-    // OpenRuntime.efi, so RedirectRuntimeServices never runs and
-    // boot.efi/XNU keep native Apple Runtime Services -- no wrapped
-    // Get/SetVariable, GetNextVariableName, time, wakeup, monotonic
-    // count, ResetSystem or SetVirtualAddressMap, and no runtime
-    // translate-addresses event. Safe on this baseline: ABC service
-    // overrides (the only rendezvous consumer) are already disabled,
-    // RequestBootVarRouting is off, and OcVariableLib treats a
-    // missing FwRuntime protocol as NULL/no protection override.
-    //
-    if ((DriverFileName != NULL)
-        && (AsciiStriCmp (DriverFileName, "OpenRuntime.efi") == 0))
-    {
-      SkipDriver = TRUE;
-      DEBUG ((
-        DEBUG_INFO,
-        "OC: OpenRuntime skipped, native RT preserved (T2 bisection)\n"
-        ));
-    }
-
-    //
     // Avoid showing skipped lines at early load since this can be several
     // lines and is basically duplicate info; this also avoids too much
     // traffic in early log, which can be problematic on some machines.
