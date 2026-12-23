@@ -280,15 +280,16 @@ OcKernelLoadAndReserveKext (
   Comment    = OC_BLOB_GET (&Kext->Comment);
 
   //
-  // T2 bisection v12: spoof/T2Fixup isolation on v11 base.
-  // Keep only Lilu; skip T2Fixup (and all other kexts) regardless
-  // of config. KC rebuild/VirtualFS path unchanged, so this
-  // isolates the T2Fixup spoof code itself.
+  // T2 bisection v7: minimal kext set. Keep only Lilu + T2Fixup
+  // injection (T2Fixup carries the identity spoof Sequoia needs);
+  // skip EFICheckDisabler/DebugEnhancer/RestrictEvents/etc.
+  // regardless of config, to isolate KC/kext contribution.
   //
   if (  !IsForced
-     && (AsciiStrCmp (BundlePath, "Lilu.kext") != 0))
+     && (AsciiStrCmp (BundlePath, "Lilu.kext") != 0)
+     && (AsciiStrCmp (BundlePath, "T2Fixup.kext") != 0))
   {
-    DEBUG ((DEBUG_INFO, "OC: Kext %a skipped (T2 v12 Lilu only)\n", BundlePath));
+    DEBUG ((DEBUG_INFO, "OC: Kext %a skipped (T2 v7 minimal kext set)\n", BundlePath));
     return;
   }
 
@@ -1575,7 +1576,7 @@ OcLoadKernelSupport (
   DEBUG ((DEBUG_INFO, "OC: Kernel quirks neutralised (T2 v8)\n"));
   Config->Kernel.Scheme.FuzzyMatch   = FALSE;
   Config->Kernel.Scheme.CustomKernel = FALSE;
-  DEBUG ((DEBUG_INFO, "OC: KC minimal + Lilu only, no T2Fixup (T2 v12)\n"));
+  DEBUG ((DEBUG_INFO, "OC: KC minimal, VirtualFS passthrough (T2 v11)\n"));
 
   Status = EnableVirtualFs (gBS, OcKernelFileOpen);
 
