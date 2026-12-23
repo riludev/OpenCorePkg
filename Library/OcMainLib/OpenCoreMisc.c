@@ -512,12 +512,10 @@ OcMiscEarlyInit (
 
   DEBUG ((DEBUG_INFO, "OC: Watchdog status is %d\n", Config->Misc.Debug.DisableWatchDog == FALSE));
 
-  if (Config->Misc.Debug.DisableWatchDog) {
-    //
-    // boot.efi kills watchdog only in FV2 UI.
-    //
-    gBS->SetWatchdogTimer (0, 0, 0, NULL);
-  }
+  // T2 bisection v2: watchdog status was 1 (enabled) and boot stalled
+  // at that line; force it off regardless of config.
+  gBS->SetWatchdogTimer (0, 0, 0, NULL);
+  DEBUG ((DEBUG_INFO, "OC: Watchdog forced off (minimal OC v2)\n"));
 
   if (Config->Misc.Serial.Override) {
     //

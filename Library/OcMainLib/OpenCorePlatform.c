@@ -851,26 +851,6 @@ OcLoadPlatformSupport (
   BOOLEAN                UseOemMlb;
   BOOLEAN                UseOemRom;
 
-  //
-  // T2 bisection, minimal-OC bundle: no platform support pass. With
-  // Automatic/UpdateSmbios/UpdateDataHub/UpdateNvram all off in the
-  // test config this only read SMBIOS; skipping removes even that.
-  //
-  DEBUG ((DEBUG_INFO, "OC: Platform support skipped (minimal OC, T2 bisection)\n"));
-  (VOID)Config;
-  (VOID)CpuInfo;
-  (VOID)SmbiosUpdateMode;
-  (VOID)InfoData;
-  (VOID)UsedMacInfo;
-  (VOID)Status;
-  (VOID)SmbiosTable;
-  (VOID)ExposeOem;
-  (VOID)UseOemSerial;
-  (VOID)UseOemUuid;
-  (VOID)UseOemMlb;
-  (VOID)UseOemRom;
-  return;
-
   if (Config->PlatformInfo.Automatic) {
     GetMacInfo (OC_BLOB_GET (&Config->PlatformInfo.Generic.SystemProductName), &InfoData);
     UsedMacInfo  = &InfoData;

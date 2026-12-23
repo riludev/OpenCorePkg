@@ -414,20 +414,6 @@ OcReinstallProtocols (
   BOOLEAN      InstallAppleEvent;
   BOOLEAN      OverrideAppleEvent;
 
-  //
-  // T2 bisection, minimal-OC bundle: install/reinstall no protocols.
-  // Native Apple firmware protocols (DataHub, BootPolicy, AppleEvent,
-  // KeyMap, SMC I/O, debug log, UI theme, ...) stay exactly as
-  // firmware provided them. Picker input uses the native AppleEvent/
-  // KeyMap protocols, which exist on real Apple hardware.
-  //
-  DEBUG ((DEBUG_INFO, "OC: Protocol overrides skipped (minimal OC, T2 bisection)\n"));
-  (VOID)Config;
-  (VOID)AppleEventMode;
-  (VOID)InstallAppleEvent;
-  (VOID)OverrideAppleEvent;
-  return;
-
   if (OcAudioInstallProtocols (
         Config->Uefi.ProtocolOverrides.AppleAudio,
         Config->Uefi.Audio.DisconnectHda
@@ -549,23 +535,6 @@ OcLoadAppleSecureBoot (
   CONST CHAR8                 *RealSecureBootModel;
   CONST CHAR8                 *DmgLoading;
   UINT8                       SecureBootPolicy;
-
-  //
-  // T2 bisection, minimal-OC bundle: do not install OC AppleImg4 /
-  // AppleSecureBoot protocol overrides either (stock installs them
-  // even with SecureBootModel=Disabled), and do not bootstrap any
-  // IMG4/SB NVRAM values. Native firmware protocols remain.
-  //
-  DEBUG ((DEBUG_INFO, "OC: Apple Secure Boot protocols skipped (minimal OC, T2 bisection)\n"));
-  (VOID)Config;
-  (VOID)CpuInfo;
-  (VOID)Status;
-  (VOID)SecureBoot;
-  (VOID)SecureBootModel;
-  (VOID)RealSecureBootModel;
-  (VOID)DmgLoading;
-  (VOID)SecureBootPolicy;
-  return;
 
   SecureBootModel = OC_BLOB_GET (&Config->Misc.Security.SecureBootModel);
   if ((AsciiStrCmp (SecureBootModel, OC_SB_MODEL_DEFAULT) == 0) || (SecureBootModel[0] == '\0')) {
@@ -968,17 +937,7 @@ OcLoadUefiSupport (
 
   OcReinstallProtocols (Config);
 
-  //
-  // T2 bisection, minimal-OC bundle: do NOT call OcImageLoaderInit.
-  // Stock OpenCore always wraps gBS LoadImage/StartImage/UnloadImage/
-  // Exit there, even with ABC service overrides disabled, so every
-  // prior test still chainloaded boot.efi (and boot.efi loaded
-  // EfiBootRt) through OC Boot Services wrappers. Skipping it leaves
-  // native firmware LoadImage/StartImage for the picker entry,
-  // boot.efi and EfiBootRt. ProtectUefiServices/FixupAppleEfiImages
-  // are off in the test config, so nothing configured is lost.
-  //
-  DEBUG ((DEBUG_INFO, "OC: ImageLoader BS wrappers skipped (minimal OC, T2 bisection)\n"));
+  DEBUG ((DEBUG_INFO, "OC: ImageLoader BS wrappers skipped (minimal OC v2, T2 bisection)\n"));
 
   OcLoadAppleSecureBoot (Config, CpuInfo);
 
@@ -1015,12 +974,13 @@ OcLoadUefiSupport (
   //
   // Inform platform support whether we want Boot#### routing or not.
   //
-  //
-  // T2 bisection, minimal-OC bundle: no boot-redirect NVRAM write
-  // (RequestBootVarRouting is already off; this removes the write
-  // itself, part of the no-NVRAM-injection bundle).
-  //
-  DEBUG ((DEBUG_INFO, "OC: Boot redirect variable skipped (minimal OC, T2 bisection)\n"));
+  OcSetSystemVariable (
+    OC_BOOT_REDIRECT_VARIABLE_NAME,
+    OPEN_CORE_INT_NVRAM_ATTR,
+    sizeof (Config->Uefi.Quirks.RequestBootVarRouting),
+    &Config->Uefi.Quirks.RequestBootVarRouting,
+    NULL
+    );
 
   if (Config->Uefi.Quirks.UnblockFsConnect) {
     OcUnblockUnmountedPartitions ();
@@ -1055,17 +1015,7 @@ OcLoadUefiSupport (
   //
   OcReserveMemory (Config);
 
-  //
-  // T2 bisection, minimal-OC bundle: never recursively connect
-  // drivers, regardless of config ConnectDrivers. Drivers still load
-  // via the else branch (OpenRuntime is force-skipped by the baseline
-  // hunk; the rest are disabled in config), but no ConnectController
-  // sweep binds RP01/IOBC/SEPM/ADIO or anything else before boot.efi.
-  // APFS jumpstart below is kept: without it the picker may not list
-  // the Sonoma APFS volume at all, making the test uninterpretable.
-  //
-  DEBUG ((DEBUG_INFO, "OC: Driver connect skipped (minimal OC, T2 bisection)\n"));
-  if (FALSE && Config->Uefi.ConnectDrivers) {
+  if (Config->Uefi.ConnectDrivers) {
     OcLoadDrivers (Storage, Config, &DriversToConnect, FALSE);
     DEBUG ((DEBUG_INFO, "OC: Connecting drivers...\n"));
     if (DriversToConnect != NULL) {
@@ -1123,12 +1073,11 @@ OcLoadUefiSupport (
 
   OcLoadUefiAudioSupport (Storage, Config);
 
-  //
-  // T2 bisection, minimal-OC bundle: no OC ExitBootServices event
-  // handler (its quirks, ReleaseUsbOwnership/ExitBootServicesDelay,
-  // are off in the test config anyway).
-  //
-  DEBUG ((DEBUG_INFO, "OC: ExitBootServices handler skipped (minimal OC, T2 bisection)\n"));
-  (VOID)Event;
-  (VOID)OcExitBootServicesHandler;
+  gBS->CreateEvent (
+         EVT_SIGNAL_EXIT_BOOT_SERVICES,
+         TPL_CALLBACK,
+         OcExitBootServicesHandler,
+         Config,
+         &Event
+         );
 }
