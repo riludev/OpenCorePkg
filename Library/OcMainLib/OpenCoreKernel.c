@@ -293,7 +293,8 @@ OcKernelLoadAndReserveKext (
      && (AsciiStrCmp (BundlePath, "IOSkywalkFamily.kext") != 0)
      && (AsciiStrCmp (BundlePath, "IO80211FamilyLegacy.kext") != 0)
      && (AsciiStrCmp (BundlePath, "IO80211FamilyLegacy.kext/Contents/PlugIns/AirPortBrcmNIC.kext") != 0)
-     && (AsciiStrCmp (BundlePath, "AirportBrcmFixup.kext") != 0))
+     && (AsciiStrCmp (BundlePath, "AirportBrcmFixup.kext") != 0)
+     && (AsciiStrCmp (BundlePath, "BrcmNICInjector.kext") != 0))
   {
     DEBUG ((DEBUG_INFO, "OC: Kext %a skipped (T2 v7 minimal kext set)\n", BundlePath));
     return;
