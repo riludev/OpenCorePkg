@@ -811,8 +811,13 @@ OcKernelProcessPrelinked (
 
   if (!EFI_ERROR (Status)) {
     //
-    // T2 v11: KC rebuild minimal - injection only, no block/patch passes.
+    // T2 v18: restore block pass (v11 removed it). Wireless stack
+    // injection duplicates native IOSkywalkFamily in the KC and
+    // panics without the Kernel Block Exclude taking effect.
+    // Patch pass stays skipped, no patches configured.
     //
+    OcKernelBlockKexts (Config, DarwinVersion, Is32Bit, CacheTypePrelinked, &Context);
+
     OcKernelInjectKexts (Config, CacheTypePrelinked, &Context, DarwinVersion, Is32Bit, LinkedExpansion, ReservedExeSize);
 
     *KernelSize = Context.PrelinkedSize;
